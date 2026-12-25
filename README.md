@@ -52,6 +52,35 @@ npm run build
 
 ---
 
+## // AUTO_IMPORT (Chrome extension)
+
+The `extension/` folder is **Harvester Sync**, a small Chrome extension that keeps your
+library up to date with no manual export:
+
+- Uses your own logged-in X session. No X API, no API keys, free.
+- Remembers every bookmark it has seen and stops as soon as it reaches old ones, so no duplicates.
+- Skips tweets with videos or GIFs (toggle in the popup).
+- Runs once a day on its own, or on demand from the popup or the app sidebar.
+- The app imports waiting bookmarks automatically whenever it is open.
+
+Install: `chrome://extensions` → Developer mode → **Load unpacked** → pick `extension/`.
+Details in [`extension/README.md`](extension/README.md).
+
+## // AUTO_SORT
+
+**Suggested Folders** in the sidebar groups bookmarks by meaning and names each folder
+after its most distinctive words. It runs entirely in your browser:
+
+- A small sentence-embedding model (`all-MiniLM-L6-v2`, ~23 MB, downloaded once and cached)
+  turns each tweet into a vector with [transformers.js](https://huggingface.co/docs/transformers.js).
+  Vectors are cached in IndexedDB, so each tweet is only processed once.
+- k-means picks the number of folders by silhouette score; names come from class-based TF-IDF.
+- New bookmarks are filed into the closest folder automatically. Double-click a folder to rename it;
+  your names survive a re-sort when the folder still exists.
+- No LLM, no AI service, no API key. Folder data stays in this browser.
+
+---
+
 ## // DATA_FORMAT
 
 Harvester expects a standard JSON array of tweet objects. It includes a normalization layer to handle various archive formats (official Twitter archive, scraped data, etc.).

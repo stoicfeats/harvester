@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <h1>HARVESTER <span>SYNC</span></h1>
+  <div class="stats">
+    <div><b id="pending">0</b><small>waiting for app</small></div>
+    <div><b id="known">0</b><small>bookmarks seen</small></div>
+  </div>
+  <p id="last" class="muted">Never synced</p>
+  <button id="sync">Sync bookmarks now</button>
+  <button id="download" class="ghost">Download waiting as JSON</button>
+  <label><input type="checkbox" id="autoSync" /> Sync automatically every day</label>
+  <label><input type="checkbox" id="skipVideos" /> Skip tweets with videos</label>
+  <label><input type="checkbox" id="keepTabOpen" /> Keep the sync tab open when done</label>
+  <button id="reset" class="danger">Forget seen bookmarks</button>
+  <p class="muted tiny">Open the Harvester app to import waiting bookmarks. Everything stays in this browser.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

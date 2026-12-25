@@ -32,4 +32,8 @@ export interface Tweet {
   favorite_count?: number;
   retweet_count?: number;
   isStarred?: boolean;
+  /** Text of the tweet this one quotes, used for sorting. */
+  quoted_text?: string;
+  /** When the extension picked this bookmark up. */
+  harvested_at?: string;
 }
