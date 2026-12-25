@@ -3,36 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Tweet } from '../types';
 import { TEXT, COLORS } from '../constants';
 import { User } from 'firebase/auth';
-import { db } from '../firebaseConfig';
-import { writeBatch, doc } from 'firebase/firestore';
-
-const normalizeData = (raw: any): Tweet[] => {
-  let list: any[] = [];
-  if (Array.isArray(raw)) {
-    list = raw;
-  } else if (raw && typeof raw === 'object') {
-    if (Array.isArray(raw.data)) list = raw.data;
-    else if (Array.isArray(raw.tweets)) list = raw.tweets;
-    else list = [raw];
-  }
-
-  return list.map((item) => {
-    const t = item.tweet || item;
-    return {
-      id: String(t.id_str || t.id || `gen_${Math.random().toString(36).slice(2)}`),
-      created_at: t.created_at || new Date().toISOString(),
-      full_text: t.full_text || t.text || 'Error: Content undefined',
-      user: t.user || {
-        name: 'Archive User',
-        screen_name: 'me',
-        profile_image_url_https: ''
-      },
-      extended_entities: t.extended_entities || null,
-      favorite_count: t.favorite_count || 0,
-      retweet_count: t.retweet_count || 0
-    } as Tweet;
-  }).filter(t => t.full_text);
-};
+import { normalizeData } from '../lib/normalize';
 
 interface SidebarProps {
   user: User | null;
@@ -41,6 +12,8 @@ interface SidebarProps {
   totalTweets: number;
   tweets: Tweet[];
   darkMode: boolean;
+  uploading?: boolean;
+  children?: React.ReactNode;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -49,7 +22,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLoginClick,
   totalTweets,
   tweets,
-  darkMode
+  darkMode,
+  uploading = false,
+  children
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isPasteMode, setIsPasteMode] = useState(false);
@@ -57,7 +32,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [isScriptMode, setIsScriptMode] = useState(false);
   const [targetCount, setTargetCount] = useState(50);
   const [generatedScript, setGeneratedScript] = useState('');
-  const [uploading, setUploading] = useState(false);
 
   const theme = darkMode ? COLORS.DARK : COLORS.LIGHT;
 
@@ -69,38 +43,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const shadowNeuActive = theme.SHADOW_ACTIVE;
   const shadowNeuInset = theme.SHADOW_INSET;
 
-  const batchUploadTweets = async (tweetsToUpload: Tweet[]) => {
-    if (!user) {
-      alert("AUTHENTICATION_ERROR: Session invalid. Please log in.");
-      return;
-    }
-    setUploading(true);
-    console.log(`[UPLOAD] Starting batch upload for ${tweetsToUpload.length} items...`);
-
-    try {
-      // Firestore batch limit is 500
-      const chunkSize = 450;
-      for (let i = 0; i < tweetsToUpload.length; i += chunkSize) {
-        const chunk = tweetsToUpload.slice(i, i + chunkSize);
-        const batch = writeBatch(db);
-
-        chunk.forEach((tweet) => {
-          const ref = doc(db, `users/${user.uid}/tweets`, tweet.id);
-          batch.set(ref, tweet);
-        });
-
-        await batch.commit();
-        console.log(`[UPLOAD] Batch ${Math.floor(i / chunkSize) + 1} commit successful.`);
-      }
-      alert(`UPLOAD COMPLETE: ${tweetsToUpload.length} records archived.`);
-    } catch (error: any) {
-      console.error("Batch upload failed:", error);
-      alert(`UPLOAD_ERROR: ${error.message || "Data persistence failed."}`);
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -110,10 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       try {
         const json = JSON.parse(e.target?.result as string);
         const normalized = normalizeData(json);
-        onDataLoaded(normalized); // Update UI immediately
-        if (user) {
-          batchUploadTweets(normalized); // Upload if logged in
-        }
+        onDataLoaded(normalized);
       } catch (err) {
         alert("PROTOCOL_ERROR: Invalid JSON structure detected.");
         console.error(err);
@@ -128,10 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       const cleanContent = pastedContent.replace(/^[a-zA-Z0-9_.$]+\s*=\s*/, '');
       const json = JSON.parse(cleanContent);
       const normalized = normalizeData(json);
-      onDataLoaded(normalized); // Update UI immediately
-      if (user) {
-        batchUploadTweets(normalized); // Upload if logged in
-      }
+      onDataLoaded(normalized);
       setPastedContent('');
       setIsPasteMode(false);
     } catch (err) {
@@ -313,7 +249,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Grid Density Control Removed */}
+      {children}
 
       <div
         className={`p-6 rounded-[4px] transition-all duration-500 border-l-2`}
@@ -329,10 +265,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <div className="text-left">
             <span className="block font-mono text-[9px] uppercase font-bold opacity-50 mb-1" style={{ color: theme.TEXT }}>
-              One Click Import
+              Manual Import
             </span>
             <span className="text-sm font-bold font-['Space_Grotesk'] tracking-tight group-hover:text-[#ff4d00] transition-colors" style={{ color: theme.TEXT }}>
-              How to import your bookmarks?
+              No extension? Use the console script
             </span>
           </div>
           <div className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform duration-300 ${isScriptMode ? 'rotate-180' : ''}`} style={{ backgroundColor: theme.SHADOW }}>

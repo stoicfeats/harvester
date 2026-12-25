@@ -1,0 +1,13 @@
+body { width: 280px; margin: 0; padding: 16px; font: 12px/1.4 ui-monospace, Menlo, monospace; background: #1a1a1a; color: #e2e0d9; }
+h1 { font: 800 16px/1 system-ui, sans-serif; letter-spacing: -0.02em; margin: 0 0 12px; }
+h1 span { color: #ff4d00; }
+.stats { display: flex; gap: 8px; margin-bottom: 8px; }
+.stats div { flex: 1; background: #222; padding: 8px; border: 1px solid rgba(226,224,217,0.1); }
+.stats b { display: block; font-size: 18px; }
+.stats small, .muted { opacity: 0.6; }
+.tiny { font-size: 10px; }
+button { width: 100%; margin: 4px 0; padding: 8px; border: 0; background: #ff4d00; color: #1a1a1a; font: 700 12px system-ui, sans-serif; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.ghost { background: #2a2a2a; color: #e2e0d9; }
+button.danger { background: transparent; color: #ff6b6b; border: 1px solid rgba(255,107,107,0.3); margin-top: 10px; }
+label { display: block; margin: 6px 0; cursor: pointer; }

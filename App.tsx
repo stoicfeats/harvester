@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { onAuthStateChanged, signInWithPopup, User, signOut } from 'firebase/auth';
 import { auth, googleProvider, db, isFirebaseInitialized } from './firebaseConfig';
-import { collection, onSnapshot, query, orderBy, doc, updateDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { TextureOverlay } from './components/TextureOverlay';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -10,25 +10,14 @@ import { MasonryGrid } from './components/MasonryGrid';
 import { LoginModal } from './components/LoginModal';
 import { Tweet } from './types';
 import { COLORS, SEGMENTS, TEXT, LINKS } from './constants';
-// @ts-ignore
-import localDump from './harvest_dump_1766768955732.json';
-
-
-const normalizeLocalDump = (data: any[]): Tweet[] => {
-  return data.map((item) => {
-    const t = item.tweet || item;
-    return {
-      id: String(t.id_str || t.id || `gen_${Math.random().toString(36).slice(2)}`),
-      created_at: t.created_at || new Date().toISOString(),
-      full_text: t.full_text || t.text || 'Error: Content undefined',
-      user: t.user || { name: 'Archive User', screen_name: 'offline_user', profile_image_url_https: '' },
-      extended_entities: t.extended_entities,
-      favorite_count: t.favorite_count || 0,
-      retweet_count: t.retweet_count || 0
-    } as Tweet;
-  }).filter(t => t.full_text);
-};
-
+import { AutoImportPanel } from './components/AutoImportPanel';
+import { FolderPanel } from './components/FolderPanel';
+import { mergeTweets } from './lib/normalize';
+import { uploadTweets } from './lib/cloudSync';
+import { useAutoSort } from './lib/sorting/useAutoSort';
+import {
+  isExtensionAvailable, pullFromExtension, ackExtension, seedExtension, startExtensionSync, onExtensionUpdate,
+} from './lib/extensionBridge';
 
 const LOCAL_STORAGE_KEY = 'harvester_local_tweets_v1';
 
@@ -40,6 +29,15 @@ const App: React.FC = () => {
   const [columnCount, setColumnCount] = useState(3);
   const [activeSegment, setActiveSegment] = useState(SEGMENTS[0].id);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [cloudLoaded, setCloudLoaded] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [extensionFound, setExtensionFound] = useState(false);
+  const [lastImport, setLastImport] = useState<{ added: number; at: number } | null>(null);
+  const [activeFolder, setActiveFolder] = useState<string | null>(null);
+  const tweetsRef = useRef<Tweet[]>([]);
+  tweetsRef.current = tweets;
+
+  const sorter = useAutoSort(tweets);
 
   useEffect(() => {
     const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -65,9 +63,7 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!user || !db) return;
-
-    const q = query(collection(db, `users/${user.uid}/tweets`), orderBy('id', 'desc'));
+    if (!user || !db) { setCloudLoaded(false); return; }
 
     const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/tweets`), (snapshot) => {
       const loadedTweets: Tweet[] = [];
@@ -76,6 +72,7 @@ const App: React.FC = () => {
       });
       loadedTweets.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
       setTweets(loadedTweets);
+      setCloudLoaded(true);
     });
 
     return () => unsubscribe();
@@ -100,9 +97,51 @@ const App: React.FC = () => {
     }
   };
 
-  const handleDataLoaded = (newTweets: Tweet[]) => {
-    setTweets(newTweets);
-  };
+  /** Adds tweets that aren't already in the library, and saves them to the cloud when signed in. */
+  const importTweets = useCallback(async (incoming: Tweet[]) => {
+    const { merged, added } = mergeTweets(tweetsRef.current, incoming);
+    if (added.length === 0) return 0;
+    tweetsRef.current = merged;
+    setTweets(merged);
+    if (user) {
+      setUploading(true);
+      try {
+        await uploadTweets(user, added);
+      } catch (error: any) {
+        console.error('Cloud save failed', error);
+        alert(`UPLOAD_ERROR: ${error?.message || 'Data persistence failed.'}`);
+      } finally {
+        setUploading(false);
+      }
+    }
+    return added.length;
+  }, [user]);
+
+  const handleDataLoaded = (newTweets: Tweet[]) => { importTweets(newTweets); };
+
+  // Library is ready once sign-in is resolved and, if signed in, the cloud copy has loaded.
+  const libraryReady = !loading && (!user || cloudLoaded);
+
+  const pullExtension = useCallback(async () => {
+    const pending = await pullFromExtension();
+    if (!pending) return;
+    const added = pending.length ? await importTweets(pending) : 0;
+    if (pending.length) await ackExtension(pending.map((t) => t.id));
+    await seedExtension(tweetsRef.current.map((t) => t.id));
+    setLastImport({ added, at: Date.now() });
+  }, [importTweets]);
+
+  useEffect(() => {
+    if (!libraryReady) return;
+    let cancelled = false;
+    isExtensionAvailable().then((found) => {
+      if (cancelled) return;
+      setExtensionFound(found);
+      if (found) pullExtension();
+    });
+    const off = onExtensionUpdate(() => { if (!cancelled) pullExtension(); });
+    return () => { cancelled = true; off(); };
+  }, [libraryReady, pullExtension]);
 
   const toggleStar = async (tweetId: string) => {
     const updatedTweets = tweets.map(t =>
@@ -118,6 +157,7 @@ const App: React.FC = () => {
   };
 
   const filteredTweets = tweets.filter(t => {
+    if (activeFolder && sorter.assignments[t.id] !== activeFolder) return false;
     if (activeSegment === 'MEDIA') return t.extended_entities?.media && t.extended_entities.media.length > 0;
     if (activeSegment === 'FAVORITES') return t.isStarred || (t.favorite_count || 0) > 1000;
     if (activeSegment === 'THREADS') return t.full_text.length > 200;
@@ -187,7 +227,27 @@ const App: React.FC = () => {
             totalTweets={tweets.length}
             tweets={tweets}
             darkMode={darkMode}
-          />
+            uploading={uploading}
+          >
+            <AutoImportPanel
+              darkMode={darkMode}
+              extensionFound={extensionFound}
+              lastImport={lastImport}
+              onPull={pullExtension}
+              onSyncNow={() => startExtensionSync()}
+            />
+            <FolderPanel
+              darkMode={darkMode}
+              folders={sorter.folders}
+              counts={sorter.counts}
+              status={sorter.status}
+              activeFolder={activeFolder}
+              totalTweets={tweets.length}
+              onSelect={setActiveFolder}
+              onResort={sorter.resort}
+              onRename={sorter.renameFolder}
+            />
+          </Sidebar>
 
           <motion.main
             animate={{ backgroundColor: theme.BG }}
